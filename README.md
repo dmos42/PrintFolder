@@ -13,6 +13,13 @@ Deux interfaces :
 - Arborescence du dossier avec cases à cocher (`[ ]` / `[x]`)
 - Cocher un dossier = sélectionner tous ses fichiers
 - Recherche par mot-clé, tri par nom / taille / date
+- **Filtres avancés** : par extension, taille min/max, date de modification
+- **Aperçu des fichiers** : métadonnées et extrait pour les fichiers texte
+- **Détection de doublons** par hash MD5 (fichiers identiques mis en évidence)
+- **File d'attente d'impression** avec barre de progression en arrière-plan
+- **Historique des impressions** (date, dossier, succès/échecs) dans `~/.config/printfolder/`
+- **Thèmes clair / sombre** basculables depuis le menu Affichage
+- **Configuration persistante** : derniers dossiers, tri préféré, géométrie de fenêtre
 - Prévisualisation (nombre de fichiers et taille totale) avant impression
 - Impression individuelle par fichier avec récapitulatif (succès / échecs)
 - Portable : Windows (`os.startfile`), macOS (`lpr`), Linux (`lp`)
@@ -23,9 +30,10 @@ Deux interfaces :
 python3 print_folder_gui.py
 ```
 
-Choisir le dossier racine, cocher les fichiers (clic sur la case ☐, ou barre
-espace sur la sélection), puis « Imprimer la sélection ». Recherche, tri
-(nom/taille/date), tout cocher/décocher et prévisualisation sont intégrés.
+Choisir le dossier racine (bouton Parcourir, champ de chemin, ou zone de
+glisser-déposer), cocher les fichiers (clic sur la case ☐, ou barre espace sur
+la sélection), puis « Imprimer ». Recherche, filtres, tri, tout
+cocher/décocher, aperçu et détection de doublons sont intégrés.
 
 ## Utilisation (ligne de commande)
 
@@ -41,6 +49,8 @@ Puis saisir le chemin du dossier racine. Commandes : `numéro` = cocher/décoche
 Voir `examples/demo_docs/` (dossier de démonstration) et
 `examples/demo_session.txt` (session type).
 
-## AppImage
+## Releases
 
-Une AppImage Linux est disponible dans les [releases](../../releases).
+Des exécutables sont disponibles dans les [releases](../../releases) :
+- **Windows** : `PrintFolder.exe`
+- **Linux** : `PrintFolder-x86_64.AppImage`

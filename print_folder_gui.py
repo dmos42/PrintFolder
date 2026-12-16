@@ -462,10 +462,15 @@ class PrintFolderApp(tk.Tk):
             rel_dir = os.path.relpath(dirpath, self.root_dir)
             pid = parent_iid.get(rel_dir, "")
             if dirpath != self.root_dir:
-                iid = self.tree.insert(pid, tk.END, text="📁 " + os.path.basename(dirpath) + "/",
-                                       values=(self.dir_mark(dirpath), "📁 " + os.path.basename(dirpath) + "/", "", rel_dir))
+                dir_depth = rel_dir.count(os.sep)
+                dir_indent = "    " * dir_depth
+                dir_display = dir_indent + "📁 " + os.path.basename(dirpath) + "/"
+                iid = self.tree.insert(pid, tk.END, text=dir_display,
+                                       values=(self.dir_mark(dirpath), dir_display, "", rel_dir))
                 self.rows[iid] = (dirpath, True)
                 parent_iid[rel_dir] = iid
+            depth = rel_dir.count(os.sep) + (1 if rel_dir != "." else 0)
+            indent = "    " * depth
             for f in files:
                 if os.path.dirname(f) != dirpath:
                     continue
@@ -477,8 +482,9 @@ class PrintFolderApp(tk.Tk):
                 mark = CHECKED if f in self.selected else UNCHECKED
                 tag = "dup" if f in self.dup_paths else ""
                 icon = self._file_icon(f)
-                iid = self.tree.insert(pid, tk.END, text=icon + os.path.basename(f),
-                                       values=(mark, icon + os.path.basename(f), self._fmt_size(size),
+                display = indent + icon + os.path.basename(f)
+                iid = self.tree.insert(pid, tk.END, text=display,
+                                       values=(mark, display, self._fmt_size(size),
                                                os.path.relpath(f, self.root_dir)),
                                        tags=(tag,) if tag else ())
                 self.rows[iid] = (f, False)

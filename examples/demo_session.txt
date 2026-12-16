@@ -1,0 +1,24 @@
+Exemple de session avec le dossier examples/demo_docs
+======================================================
+
+$ python3 print_selector.py
+=== Imprimeur de fichiers ===
+Chemin du dossier racine : examples/demo_docs
+
+============================================================
+ARBORESCENCE DU DOSSIER : .../examples/demo_docs
+============================================================
+   1. [ ]     photo.jpg  (17 o)
+   2. [ ]     rapport.txt  (29 o)
+   3. [ ] [DOSSIER] autre/
+   4. [ ]     rapport.txt  (39 o)
+   5. [ ] [DOSSIER] sous_dossier/
+   6. [ ]     notes.md  (27 o)
+
+Commandes : numéro = cocher/décocher | a = tout | n = rien |
+r = recherche | t = tri (nom/taille/date) | v = valider | q = quitter
+
+ -> 2        : coche le rapport principal
+ -> r, rapport : filtre, puis 3 : coche tout le dossier autre/
+ -> t, taille : trie par taille décroissante
+ -> v        : prévisualisation (3 fichiers, taille totale), puis o pour imprimer

@@ -1,8 +1,12 @@
 # PrintFolder
 
-Programme en ligne de commande (Python 3, aucune dépendance) qui affiche les
-fichiers d'un dossier sous forme d'arborescence interactive, permet de cocher
-ceux à imprimer, puis les envoie à l'imprimante physique.
+Programme (Python 3, aucune dépendance externe) qui affiche les fichiers d'un
+dossier sous forme d'arborescence interactive, permet de cocher ceux à
+imprimer, puis les envoie à l'imprimante physique.
+
+Deux interfaces :
+- **Graphique** (tkinter, inclus avec Python) : `python3 print_folder_gui.py`
+- **Ligne de commande** : `python3 print_selector.py`
 
 ## Fonctionnalités
 
@@ -13,15 +17,24 @@ ceux à imprimer, puis les envoie à l'imprimante physique.
 - Impression individuelle par fichier avec récapitulatif (succès / échecs)
 - Portable : Windows (`os.startfile`), macOS (`lpr`), Linux (`lp`)
 
-## Utilisation
+## Utilisation (graphique)
+
+```bash
+python3 print_folder_gui.py
+```
+
+Choisir le dossier racine, cocher les fichiers (clic sur la case ☐, ou barre
+espace sur la sélection), puis « Imprimer la sélection ». Recherche, tri
+(nom/taille/date), tout cocher/décocher et prévisualisation sont intégrés.
+
+## Utilisation (ligne de commande)
 
 ```bash
 python3 print_selector.py
 ```
 
-Puis saisir le chemin du dossier racine. Commandes disponibles :
-`numéro` = cocher/décocher, `a` = tout sélectionner, `n` = tout désélectionner,
-`r` = recherche, `t` = tri, `v` = valider et imprimer, `q` = quitter.
+Puis saisir le chemin du dossier racine. Commandes : `numéro` = cocher/décocher,
+`a` = tout, `n` = rien, `r` = recherche, `t` = tri, `v` = valider, `q` = quitter.
 
 ## Exemple
 

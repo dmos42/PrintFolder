@@ -1,0 +1,141 @@
+name: Release Build
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install pyinstaller
+
+      - name: Build Windows EXE
+        run: |
+          pyinstaller --onefile --windowed --name PrintFolder --distpath dist PrintFolder.spec
+          if (!(Test-Path PrintFolder.spec)) {
+            pyinstaller --onefile --windowed --name PrintFolder print_folder_gui.py
+          }
+
+      - name: Upload Windows artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: PrintFolder-windows
+          path: dist/PrintFolder.exe
+
+  build-linux:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install pyinstaller
+          sudo apt-get update
+          sudo apt-get install -y python3-tk tk-dev libfuse2
+          sudo ln -sf /usr/lib/x86_64-linux-gnu/libfuse.so.2 /usr/lib/x86_64-linux-gnu/libfuse.so.3 || true
+          wget -q https://github.com/AppImage/AppImageKit/releases/download/continuous/appimagetool-x86_64.AppImage -O appimagetool
+          chmod +x appimagetool
+
+      - name: Build Linux binary
+        run: |
+          pyinstaller --onefile --windowed --name PrintFolder print_folder_gui.py
+
+      - name: Create AppImage structure
+        run: |
+          mkdir -p AppDir/usr/bin AppDir/usr/share/applications AppDir/usr/share/icons/hicolor/256x256/apps
+          cp dist/PrintFolder AppDir/usr/bin/printfolder
+
+          cat > AppDir/printfolder.desktop << 'DESKTOP'
+          [Desktop Entry]
+          Name=PrintFolder
+          Comment=Imprimeur de fichiers avec arborescence interactive
+          Exec=printfolder
+          Icon=printfolder
+          Type=Application
+          Categories=Utility;Office;
+          Terminal=false
+          DESKTOP
+
+          cp AppDir/printfolder.desktop AppDir/usr/share/applications/
+
+          cat > AppDir/AppRun << 'APPRUN'
+          #!/bin/bash
+          HERE="$(dirname "$(readlink -f "${0}")")"
+          exec "${HERE}/usr/bin/printfolder" "$@"
+          APPRUN
+          chmod +x AppDir/AppRun
+
+          python3 -c "
+          import struct, zlib
+          width, height = 256, 256
+          raw = b''
+          for y in range(height):
+              raw += b'\x00'
+              for x in range(width):
+                  raw += bytes([30, 100, 200, 255])
+          def chunk(ctype, data):
+              c = ctype + data
+              return struct.pack('>I', len(data)) + c + struct.pack('>I', zlib.crc32(c) & 0xffffffff)
+          png = b'\x89PNG\r\n\x1a\n'
+          png += chunk(b'IHDR', struct.pack('>IIBBBBB', width, height, 8, 6, 0, 0, 0))
+          png += chunk(b'IDAT', zlib.compress(raw))
+          png += chunk(b'IEND', b'')
+          open('AppDir/printfolder.png', 'wb').write(png)
+          "
+          cp AppDir/printfolder.png AppDir/usr/share/icons/hicolor/256x256/apps/printfolder.png
+
+      - name: Build AppImage
+        run: |
+          ./appimagetool AppDir dist/PrintFolder-x86_64.AppImage
+
+      - name: Upload Linux artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: PrintFolder-linux
+          path: dist/PrintFolder-x86_64.AppImage
+
+  release:
+    needs: [build-windows, build-linux]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+
+      - name: Create Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            artifacts/PrintFolder-windows/PrintFolder.exe
+            artifacts/PrintFolder-linux/PrintFolder-x86_64.AppImage
+          body: |
+            ## PrintFolder Release
+
+            ### Téléchargements
+            - **Windows** : `PrintFolder.exe`
+            - **Linux** : `PrintFolder-x86_64.AppImage`
+
+            ### Utilisation
+            - Windows : double-cliquez sur `PrintFolder.exe`
+            - Linux : `chmod +x PrintFolder-x86_64.AppImage && ./PrintFolder-x86_64.AppImage`

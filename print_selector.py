@@ -5,6 +5,17 @@ import os
 import platform
 import subprocess
 import sys
+from functools import lru_cache
+
+
+@lru_cache(maxsize=8192)
+def file_info(path):
+    """Taille et mtime d'un fichier, avec cache pour éviter les appels stat répétés."""
+    try:
+        st = os.stat(path)
+        return st.st_size, st.st_mtime
+    except OSError:
+        return 0, 0
 
 
 def gather_entries(root):
@@ -14,14 +25,6 @@ def gather_entries(root):
         for name in filenames:
             files.append(os.path.join(dirpath, name))
     return files
-
-
-def file_info(path):
-    try:
-        st = os.stat(path)
-        return st.st_size, st.st_mtime
-    except OSError:
-        return 0, 0
 
 
 def sort_files(files, criterion):
@@ -86,18 +89,103 @@ def selected_all_files(root, entries):
     return [path for _d, path, is_dir in entries if not is_dir]
 
 
-def send_to_printer(path):
+def list_printers():
+    """Retourne la liste des imprimantes disponibles sous forme de liste de noms."""
+    system = platform.system()
+    printers = []
+    try:
+        if system == "Windows":
+            try:
+                import win32print
+                for p in win32print.EnumPrinters(win32print.PRINTER_ENUM_LOCAL | win32print.PRINTER_ENUM_CONNECTIONS):
+                    printers.append(p[2])
+            except ImportError:
+                printers.append("(Imprimante par défaut)")
+        else:
+            result = subprocess.run(["lpstat", "-p"], capture_output=True, text=True)
+            for line in result.stdout.splitlines():
+                if line.startswith("printer "):
+                    name = line.split()[1]
+                    if name and not name.endswith(":"):
+                        printers.append(name.rstrip(":"))
+    except Exception:
+        pass
+    return printers or ["(Imprimante par défaut)"]
+
+
+def send_to_printer(path, printer=None, options=None):
+    """Envoie un fichier à l'imprimante. printer=None = défaut. options = dict CUPS (sides, number-up...)."""
     system = platform.system()
     try:
         if system == "Windows":
             os.startfile(path, "print")
         elif system == "Darwin":
-            subprocess.run(["lpr", path], check=True)
+            cmd = ["lpr"]
+            if printer:
+                cmd += ["-P", printer]
+            if options:
+                for k, v in options.items():
+                    cmd += ["-o", f"{k}={v}"]
+            cmd.append(path)
+            subprocess.run(cmd, check=True)
         else:
-            subprocess.run(["lp", path], check=True)
+            cmd = ["lp"]
+            if printer:
+                cmd += ["-d", printer]
+            if options:
+                for k, v in options.items():
+                    cmd += ["-o", f"{k}={v}"]
+            cmd.append(path)
+            subprocess.run(cmd, check=True)
         return True, ""
     except Exception as exc:
         return False, str(exc)
+
+
+def export_to_pdf(path, output_dir):
+    """Convertit/imprime un fichier vers un PDF dans output_dir. Retourne (succès, chemin_ou_erreur)."""
+    system = platform.system()
+    os.makedirs(output_dir, exist_ok=True)
+    base = os.path.splitext(os.path.basename(path))[0] + ".pdf"
+    out = os.path.join(output_dir, base)
+    try:
+        if system == "Windows":
+            return False, "Impression PDF non supportée nativement sous Windows (utiliser une imprimante PDF virtuelle)"
+        cmd = ["lp", "-d", "PDF", path] if system == "Darwin" else None
+        if system != "Darwin":
+            cups_pdf = None
+            for candidate in ["/usr/sbin/cupsfilter", "cupsfilter"]:
+                try:
+                    subprocess.run([candidate, "--version"], capture_output=True)
+                    cups_pdf = candidate
+                    break
+                except FileNotFoundError:
+                    continue
+            if cups_pdf:
+                subprocess.run([cups_pdf, "-m", "application/pdf", "-p", path], check=True,
+                               stdout=open(out, "wb"), stderr=subprocess.DEVNULL)
+                return True, out
+            result = subprocess.run(["lp", "-d", "PDF", path], capture_output=True, text=True)
+            if result.returncode == 0:
+                return True, out
+            return False, result.stderr.strip() or "Imprimante PDF (CUPS-PDF) non disponible"
+        else:
+            subprocess.run(cmd, check=True)
+            return True, out
+    except Exception as exc:
+        return False, str(exc)
+
+
+PRINT_PROFILES = {
+    "Standard": {},
+    "Recto-verso": {"sides": "two-sided-long-edge"},
+    "Recto seul": {"sides": "one-sided"},
+    "2 pages/feuille": {"number-up": "2"},
+    "4 pages/feuille": {"number-up": "4"},
+    "N&B": {"ColorModel": "Gray"},
+    "Brouillon": {"print-quality": "draft"},
+    "Haute qualité": {"print-quality": "high"},
+}
 
 
 def main():

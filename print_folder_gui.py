@@ -434,20 +434,30 @@ class PrintFolderApp(tk.Tk):
         if not self.root_dir:
             messagebox.showinfo("PrintFolder", "Chargez d'abord un dossier.")
             return
-        files = self._files_cache or gather_entries(self.root_dir)
+        files = list(self._files_cache or gather_entries(self.root_dir))
         self.status_var.set("🔍 Calcul des doublons (MD5)...")
         self.update_idletasks()
-        self.duplicates = find_duplicates(files)
-        self.dup_paths = {p for paths in self.duplicates.values() for p in paths}
+
+        def work():
+            dups = find_duplicates(files)
+            self.after(0, lambda: self._finish_duplicates(dups))
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def _finish_duplicates(self, dups):
+        self.duplicates = dups
+        self.dup_paths = {p for paths in dups.values() for p in paths}
         n = len(self.dup_paths)
         self.status_var.set(f"⚠️ {n} fichier(s) en double.")
         self.reload()
-        if self.duplicates:
-            msg = f"{len(self.duplicates)} groupe(s) de doublons ({n} fichiers) :\n\n"
-            for h, paths in list(self.duplicates.items())[:10]:
+        if dups:
+            msg = f"{len(dups)} groupe(s) de doublons ({n} fichiers) :\n\n"
+            for h, paths in list(dups.items())[:10]:
                 msg += f"• {os.path.basename(paths[0])} ×{len(paths)}\n"
                 for p in paths:
                     msg += f"    📄 {os.path.relpath(p, self.root_dir)}\n"
+            if len(dups) > 10:
+                msg += f"... et {len(dups) - 10} autre(s) groupe(s)"
             messagebox.showinfo("🔍 Doublons détectés", msg)
 
     def _passes_filters(self, path):
@@ -519,7 +529,7 @@ class PrintFolderApp(tk.Tk):
         self.rows = {}
         parent_iid = {}
         for path, rel, depth, is_dir, fpath in entries_data:
-            pid = parent_iid.get(os.path.dirname(rel) if not is_dir else os.path.dirname(rel), "")
+            pid = parent_iid.get(os.path.dirname(rel), "")
             if is_dir:
                 if path == self.root_dir:
                     continue
@@ -574,14 +584,17 @@ class PrintFolderApp(tk.Tk):
     def on_click(self, event):
         iid = self.tree.identify_row(event.y)
         col = self.tree.identify_column(event.x)
-        if iid and col == "#1":
+        if iid and iid in self.rows and col == "#1":
             self.toggle(iid)
 
     def toggle_selected_rows(self):
-        for iid in self.tree.selection():
-            self.toggle(iid)
+        for iid in list(self.tree.selection()):
+            if iid in self.rows:
+                self.toggle(iid)
 
     def toggle(self, iid):
+        if iid not in self.rows:
+            return
         path, is_dir = self.rows[iid]
         if is_dir:
             sub = self.files_under(path)
@@ -711,6 +724,8 @@ class PrintFolderApp(tk.Tk):
         if not out_dir:
             return
         files = sorted(self.selected)
+        self._pdf_done = 0
+        self._pdf_result = None
         self.progress.configure(maximum=len(files), value=0)
         self.progress.pack(fill=tk.X, padx=12, pady=(4, 0))
         threading.Thread(target=self._pdf_worker, args=(files, out_dir), daemon=True).start()
@@ -724,22 +739,22 @@ class PrintFolderApp(tk.Tk):
                 ok += 1
             else:
                 ko.append((os.path.relpath(f, self.root_dir) if self.root_dir else f, result))
+            self._pdf_done += 1
         self._pdf_result = (ok, ko, out_dir)
 
     def _poll_pdf(self, total):
-        if hasattr(self, "_pdf_result"):
+        if self._pdf_result is not None:
             ok, ko, out_dir = self._pdf_result
+            self._pdf_result = None
             self.progress.pack_forget()
-            del self._pdf_result
             msg = f"✅ {ok} PDF exporté(s) dans :\n{out_dir}\nÉchecs : {len(ko)}"
             for rel, err in ko:
                 msg += f"\n  ❌ {rel} : {err}"
             messagebox.showinfo("Export PDF", msg)
             return
-        done = self.progress.cget("value") + 1
-        self.progress.configure(value=done)
-        self.status_var.set(f"📄 Export PDF... {done}/{total}")
-        self.after(300, lambda: self._poll_pdf(total))
+        self.progress.configure(value=self._pdf_done)
+        self.status_var.set(f"📄 Export PDF... {self._pdf_done}/{total}")
+        self.after(200, lambda: self._poll_pdf(total))
 
     def _enqueue_print(self, files):
         self.cancel_print = False
@@ -767,8 +782,7 @@ class PrintFolderApp(tk.Tk):
             else:
                 ko.append((os.path.relpath(f, self.root_dir) if self.root_dir else f, err))
                 remaining.append(f)
-        save_queue(remaining)
-        self._print_result = (ok, ko)
+        self._print_result = (ok, ko, remaining)
 
     def _poll_print(self):
         if self.print_thread and self.print_thread.is_alive():
@@ -778,9 +792,9 @@ class PrintFolderApp(tk.Tk):
             self.status_var.set(f"🖨️ Impression... {done}/{n}")
             self.after(200, self._poll_print)
         else:
-            ok, ko = getattr(self, "_print_result", (0, []))
+            ok, ko, remaining = getattr(self, "_print_result", (0, [], []))
             self.progress.pack_forget()
-            save_queue([])
+            save_queue(remaining)
             self._record_history(ok, ko)
             self.update_status()
             icon = "✅" if not ko else "⚠️"
@@ -825,10 +839,11 @@ class PrintFolderApp(tk.Tk):
                       bg=t["preview_bg"], fg=t["card_fg"])
         txt.pack(fill=tk.BOTH, expand=True, padx=8, pady=8)
         for e in self.history.get("impressions", []):
-            icon = "✅" if e["echecs"] == 0 else "⚠️"
+            icon = "✅" if e.get("echecs", 0) == 0 else "⚠️"
+            dossier = e.get("dossier") or "?"
             txt.insert(tk.END,
-                       f"{icon} {e['date']} — {os.path.basename(e.get('dossier') or '?')}\n"
-                       f"   {e['nb_fichiers']} fic. · {e['succes']} OK · {e['echecs']} éch."
+                       f"{icon} {e.get('date', '?')} — {os.path.basename(dossier)}\n"
+                       f"   {e.get('nb_fichiers', 0)} fic. · {e.get('succes', 0)} OK · {e.get('echecs', 0)} éch."
                        f" · 🖨️ {e.get('imprimante', '?')} · ⚙️ {e.get('profil', '?')}\n\n")
         if not self.history.get("impressions"):
             txt.insert(tk.END, "Aucune impression enregistrée.")
@@ -840,6 +855,10 @@ class PrintFolderApp(tk.Tk):
         self.cfg["printer"] = self.printer_var.get()
         self.cfg["profile"] = self.profile_var.get()
         save_config(self.cfg)
+        if self.print_thread and self.print_thread.is_alive():
+            self.cancel_print = True
+            remaining = [f for f, _, _ in list(self.print_queue.queue)]
+            save_queue(remaining)
         self.destroy()
 
 

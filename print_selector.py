@@ -151,27 +151,26 @@ def export_to_pdf(path, output_dir):
     try:
         if system == "Windows":
             return False, "Impression PDF non supportée nativement sous Windows (utiliser une imprimante PDF virtuelle)"
-        cmd = ["lp", "-d", "PDF", path] if system == "Darwin" else None
-        if system != "Darwin":
-            cups_pdf = None
-            for candidate in ["/usr/sbin/cupsfilter", "cupsfilter"]:
-                try:
-                    subprocess.run([candidate, "--version"], capture_output=True)
-                    cups_pdf = candidate
-                    break
-                except FileNotFoundError:
-                    continue
-            if cups_pdf:
-                subprocess.run([cups_pdf, "-m", "application/pdf", "-p", path], check=True,
-                               stdout=open(out, "wb"), stderr=subprocess.DEVNULL)
-                return True, out
-            result = subprocess.run(["lp", "-d", "PDF", path], capture_output=True, text=True)
-            if result.returncode == 0:
-                return True, out
-            return False, result.stderr.strip() or "Imprimante PDF (CUPS-PDF) non disponible"
-        else:
-            subprocess.run(cmd, check=True)
+        if system == "Darwin":
+            subprocess.run(["lp", "-d", "PDF", path], check=True)
             return True, out
+        cups_pdf = None
+        for candidate in ["/usr/sbin/cupsfilter", "cupsfilter"]:
+            try:
+                subprocess.run([candidate, "--version"], capture_output=True)
+                cups_pdf = candidate
+                break
+            except FileNotFoundError:
+                continue
+        if cups_pdf:
+            with open(out, "wb") as fh:
+                subprocess.run([cups_pdf, "-m", "application/pdf", path], check=True,
+                               stdout=fh, stderr=subprocess.DEVNULL)
+            return True, out
+        result = subprocess.run(["lp", "-d", "PDF", path], capture_output=True, text=True)
+        if result.returncode == 0:
+            return True, out
+        return False, result.stderr.strip() or "Imprimante PDF (CUPS-PDF) non disponible"
     except Exception as exc:
         return False, str(exc)
 
